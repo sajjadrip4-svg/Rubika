@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>پنل ربات روبیکا</title>
+<style>
+:root{--bg:#0f1220;--card:#181c2f;--line:#262b45;--tx:#e8eaf6;--mut:#8a90b0;--acc:#6c7bff;--ok:#38d39f;--err:#ff6b81;--warn:#ffc857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Tahoma,system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;flex:1}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--err)}
+.dot.on{background:var(--ok)}
+button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}
+button.sec{background:var(--line)}
+nav{display:flex;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{flex:1;background:none;border-radius:0;color:var(--mut);padding:12px}
+nav button.act{color:var(--tx);border-bottom:2px solid var(--acc)}
+main{flex:1;min-height:0;display:flex}
+.pane{display:none;flex:1;min-height:0}
+.pane.act{display:flex}
+#chatList{width:100%;max-width:300px;border-left:1px solid var(--line);overflow:auto}
+.chat{padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.chat.sel{background:var(--card)}
+.chat small{color:var(--mut);display:block;direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.badge{background:var(--acc);border-radius:10px;padding:2px 8px;font-size:12px;height:fit-content}
+#conv{flex:1;display:flex;flex-direction:column;min-width:0}
+#msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:80%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-break:break-word;line-height:1.7}
+.m.in{background:var(--card);align-self:flex-start;border-top-right-radius:4px}
+.m.out{background:var(--acc);align-self:flex-end;border-top-left-radius:4px}
+.m time{display:block;font-size:11px;opacity:.6;margin-top:3px}
+#reply{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);background:var(--card)}
+#reply textarea{flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;resize:none;height:44px}
+#con{flex:1;overflow:auto;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:13px;direction:ltr;text-align:left;background:#0a0c16}
+#con div{padding:2px 0;border-bottom:1px solid #151830}
+.l-error{color:var(--err)}.l-info{color:var(--ok)}.l-debug{color:var(--mut)}.l-warn{color:var(--warn)}
+.empty{margin:auto;color:var(--mut)}
+#login{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:9}
+#login input{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;text-align:center}
+@media(max-width:640px){#chatList{max-width:none}main.chatopen #chatList{display:none}main:not(.chatopen) #conv{display:none}#back{display:inline-block!important}}
+#back{display:none}
+</style>
+</head>
+<body>
+<div id="login"><div>رمز پنل را وارد کنید</div><input id="pw" type="password"><button onclick="savePw()">ورود</button></div>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1 id="title">پنل ربات روبیکا</h1>
+  <button class="sec" id="pollBtn" onclick="togglePoll()">توقف</button>
+</header>
+<nav>
+  <button class="act" data-t="chats">پیام‌ها <span id="totalUnread"></span></button>
+  <button data-t="console">کنسول و لاگ</button>
+</nav>
+<main id="main">
+  <section class="pane act" id="p-chats">
+    <div id="chatList"></div>
+    <div id="conv">
+      <div id="msgs"><div class="empty">یک گفتگو را انتخاب کنید</div></div>
+      <div id="reply">
+        <button class="sec" id="back" onclick="main.classList.remove('chatopen')">←</button>
+        <textarea id="txt" placeholder="پاسخ..."></textarea>
+        <button onclick="send()">ارسال</button>
+      </div>
+    </div>
+  </section>
+  <section class="pane" id="p-console"><div id="con"></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const main=$('#main');
+let pass=localStorage.getItem('pw')||'';
+let S={chats:{},logs:[],polling:true};
+let cur=null;
+
+const api=(p,o={})=>fetch(p+(p.includes('?')?'&':'?')+'p='+encodeURIComponent(pass),{...o,headers:{'Content-Type':'application/json','x-pass':pass}}).then(async r=>{if(r.status==401){$('#login').style.display='flex';throw new Error('401')}return r.json()});
+function savePw(){pass=$('#pw').value;localStorage.setItem('pw',pass);$('#login').style.display='none';init()}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('act',x==b));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('act',p.id=='p-'+b.dataset.t));
+});
+
+const fmt=t=>new Date(t).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});
+function renderList(){
+  const arr=Object.values(S.chats).sort((a,b)=>(b.messages.at(-1)?.time||0)-(a.messages.at(-1)?.time||0));
+  $('#chatList').innerHTML=arr.length?'':'<div class="empty" style="padding:20px">هنوز پیامی نیامده</div>';
+  let tot=0;
+  arr.forEach(c=>{tot+=c.unread;const d=document.createElement('div');d.className='chat'+(c.id==cur?' sel':'');
+    d.innerHTML=`<div><b></b><small></small></div>${c.unread?`<span class="badge">${c.unread}</span>`:''}`;
+    d.querySelector('b').textContent=(c.messages.at(-1)?.text||'').slice(0,40)||'گفتگو';
+    d.querySelector('small').textContent=c.id;
+    d.onclick=()=>open(c.id);$('#chatList').appendChild(d)});
+  $('#totalUnread').textContent=tot?`(${tot})`:'';
+}
+function renderMsgs(){
+  const c=S.chats[cur];const box=$('#msgs');
+  if(!c){box.innerHTML='<div class="empty">یک گفتگو را انتخاب کنید</div>';return}
+  box.innerHTML='';
+  c.messages.forEach(m=>{const d=document.createElement('div');d.className='m '+m.dir;
+    const t=document.createElement('span');t.textContent=m.text;const tm=document.createElement('time');tm.textContent=fmt(m.time);
+    d.append(t,tm);box.appendChild(d)});
+  box.scrollTop=box.scrollHeight;
+}
+function open(id){cur=id;S.chats[id].unread=0;api('/api/read',{method:'POST',body:JSON.stringify({chat_id:id})});main.classList.add('chatopen');renderList();renderMsgs()}
+function addLog(e){const d=document.createElement('div');d.className='l-'+e.level;
+  d.textContent=`${new Date(e.t).toLocaleTimeString('en-GB')}  [${e.level}]  ${e.msg}`;
+  const c=$('#con');const atEnd=c.scrollTop+c.clientHeight>=c.scrollHeight-30;c.appendChild(d);if(atEnd)c.scrollTop=c.scrollHeight}
+function status(){$('#dot').classList.toggle('on',S.polling&&S.hasToken);$('#pollBtn').textContent=S.polling?'توقف':'شروع';
+  if(S.bot)$('#title').textContent=S.bot.bot_title||'پنل ربات روبیکا'}
+async function togglePoll(){const r=await api('/api/poll',{method:'POST',body:JSON.stringify({on:!S.polling})});S.polling=r.polling;status()}
+async function send(){
+  const text=$('#txt').value.trim();if(!cur||!text)return;
+  $('#txt').value='';
+  const r=await api('/api/send',{method:'POST',body:JSON.stringify({chat_id:cur,text})});
+  if(r.error)alert(r.error);
+}
+$('#txt').addEventListener('keydown',e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+
+async function init(){
+  S=await api('/api/state');status();renderList();$('#con').innerHTML='';S.logs.forEach(addLog);
+  const es=new EventSource('/api/stream?p='+encodeURIComponent(pass));
+  es.onmessage=ev=>{const d=JSON.parse(ev.data);
+    if(d.type=='log'){addLog(d.e)}
+    if(d.type=='msg'){const c=S.chats[d.chatId]||(S.chats[d.chatId]={id:d.chatId,unread:0,messages:[]});
+      if(!c.messages.some(x=>x.id&&x.id==d.m.id))c.messages.push(d.m);
+      c.unread=(d.chatId==cur&&d.m.dir=='in')?0:d.unread;renderList();if(d.chatId==cur)renderMsgs()}};
+}
+init().catch(()=>{});
+</script>
+</body>
+</html>
